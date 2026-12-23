@@ -284,7 +284,7 @@ export class Alerts extends Component<AlertsProps, AlertsState> {
           prevState.correlationAlerts !== this.state.correlationAlerts ||
           prevState.correlationAlerts.length !== this.state.correlationAlerts.length;
         if (correlationAlertsChanged) {
-          this.filterCorrelationAlerts();
+          this.filterCorrelationAlerts(this.state.correlationAlerts);
         }
         break;
 
@@ -293,7 +293,7 @@ export class Alerts extends Component<AlertsProps, AlertsState> {
           prevState.threatIntelAlerts !== this.state.threatIntelAlerts ||
           prevState.threatIntelAlerts.length !== this.state.threatIntelAlerts.length;
         if (threatIntelAlertsChanged) {
-          this.filterThreatIntelAlerts();
+          this.filterThreatIntelAlerts(this.state.threatIntelAlerts);
         }
         break;
     }
@@ -332,8 +332,7 @@ export class Alerts extends Component<AlertsProps, AlertsState> {
     // this.getChart(this.getVisData(filteredAlerts));
   };
 
-  filterCorrelationAlerts = () => {
-    const { correlationAlerts } = this.state;
+  filterCorrelationAlerts = (correlationAlerts: CorrelationAlertTableItem[]) => {
     const filteredCorrelationAlerts = this.filterAlerts({
       alerts: correlationAlerts,
       timeField: 'start_time',
@@ -356,8 +355,7 @@ export class Alerts extends Component<AlertsProps, AlertsState> {
     // this.getChart(this.getVisData(filteredCorrelationAlerts));
   };
 
-  filterThreatIntelAlerts = () => {
-    const { threatIntelAlerts } = this.state;
+  filterThreatIntelAlerts = (threatIntelAlerts: ThreatIntelAlert[]) => {
     const filteredAlerts = this.filterAlerts({
       alerts: threatIntelAlerts,
       timeField: 'start_time',
@@ -1044,12 +1042,13 @@ export class Alerts extends Component<AlertsProps, AlertsState> {
   async getCorrelationAlerts() {
     this.setState({ loading: true, correlationAlerts: [] });
     const { correlationService, notifications } = this.props;
+    let correlationAlerts: CorrelationAlertTableItem[] = [];
     try {
       const correlationRes = await correlationService.getCorrelationAlerts();
       if (correlationRes.ok) {
         const alerts = correlationRes.response.correlationAlerts;
         // Fetch correlation queries for each alert
-        const enrichedAlerts = await Promise.all(
+        correlationAlerts = await Promise.all(
           alerts.map(async (alert) => {
             const correlation = await DataStore.correlations.getCorrelationRule(
               alert.correlation_rule_id
@@ -1062,14 +1061,15 @@ export class Alerts extends Component<AlertsProps, AlertsState> {
             };
           })
         );
-        this.setState({ correlationAlerts: enrichedAlerts });
+        this.setState({ correlationAlerts });
       } else {
         errorNotificationToast(notifications, 'retrieve', 'correlations', correlationRes.error);
       }
     } catch (e: any) {
       errorNotificationToast(notifications, 'retrieve', 'correlationAlerts', e);
     }
-    this.filterCorrelationAlerts();
+    // React batches the state updates, so this.state doesn't have the new alerts yet.
+    this.filterCorrelationAlerts(correlationAlerts);
     this.setState({ loading: false });
   }
 
@@ -1132,13 +1132,15 @@ export class Alerts extends Component<AlertsProps, AlertsState> {
     this.setState({ loading: true, threatIntelAlerts: [] });
     const { dateTimeFilter } = this.props;
     const duration = getDuration(dateTimeFilter);
-    await DataStore.alerts.getThreatIntelAlerts(abort, duration, (alerts) => {
-      this.setState({
-        threatIntelAlerts: [...this.state.threatIntelAlerts, ...alerts],
-        loading: false,
-      });
-      this.filterThreatIntelAlerts();
-    });
+    const threatIntelAlerts = await DataStore.alerts.getThreatIntelAlerts(abort, duration);
+    if (abort.aborted) {
+      // A newer request owns the table state now.
+      return;
+    }
+
+    // React batches the state updates, so this.state doesn't have the new alerts yet.
+    this.setState({ threatIntelAlerts });
+    this.filterThreatIntelAlerts(threatIntelAlerts);
     this.setState({ loading: false });
   }
 

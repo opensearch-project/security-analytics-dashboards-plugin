@@ -89,6 +89,7 @@ describe('<Alerts /> spec', () => {
   let getDetectors: jest.Mock;
   let acknowledgeAlerts: jest.Mock;
   let getThreatIntelAlerts: jest.Mock;
+  let getCorrelationAlerts: jest.Mock;
 
   const renderAlerts = ({
     path = ROUTES.ALERTS,
@@ -113,6 +114,7 @@ describe('<Alerts /> spec', () => {
                 {...props}
                 detectorService={{ getDetectors } as any}
                 alertService={{ getAlerts, acknowledgeAlerts } as any}
+                correlationService={{ getCorrelationAlerts } as any}
               />
             );
           }}
@@ -183,6 +185,9 @@ describe('<Alerts /> spec', () => {
     getDetectors = jest.fn().mockResolvedValue(detectorsResponse);
     getAlerts = jest.fn().mockResolvedValue(okAlerts([]));
     getThreatIntelAlerts = jest.fn().mockResolvedValue(okAlerts([]));
+    getCorrelationAlerts = jest
+      .fn()
+      .mockResolvedValue({ ok: true, response: { correlationAlerts: [], total_alerts: 0 } });
     acknowledgeAlerts = jest.fn().mockResolvedValue({ ok: true, response: {} });
     DataStore.alerts = createAlertsStore();
     // The backend supports getting pages of all alerts, but not cursor paging, unless a test says
@@ -984,6 +989,54 @@ describe('<Alerts /> spec', () => {
       expect(DataStore.alerts.getAlertsCursorSupport()).toBe(false);
       expect(screen.queryByTestId('alertsCursorPaging')).not.toBeInTheDocument();
       expect(notificationsStartMock.toasts.addDanger).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('threat intel and correlation alerts filtered on the client', () => {
+    beforeEach(() => {
+      // moment is globally mocked in the test setup and always returns the same instance, so stub
+      // the time range check that is applied on the client.
+      jest.spyOn(moment(), 'isBetween').mockReturnValue(true);
+    });
+
+    it('shows the threat intel alerts', async () => {
+      getThreatIntelAlerts.mockResolvedValue(
+        okAlerts([{ ...createAlert('ti_1', ''), ioc_value: '192.0.2.1', ioc_type: 'ipv4-addr' }])
+      );
+      await renderWithAlerts();
+
+      fireEvent.click(screen.getByText('Threat intel'));
+
+      expect(await screen.findByText('192.0.2.1')).toBeInTheDocument();
+      expect(getThreatIntelAlerts).toHaveBeenCalledTimes(1);
+
+      // Refreshing loads them again and keeps showing them.
+      fireEvent.click(screen.getByTestId('superDatePickerApplyTimeButton'));
+      await waitFor(() => expect(getThreatIntelAlerts).toHaveBeenCalledTimes(2));
+      expect(await screen.findByText('192.0.2.1')).toBeInTheDocument();
+    });
+
+    it('shows the correlation alerts', async () => {
+      jest.spyOn(DataStore.correlations, 'getCorrelationRule').mockResolvedValue(undefined);
+      getCorrelationAlerts.mockResolvedValue({
+        ok: true,
+        response: {
+          correlationAlerts: [
+            {
+              ...createAlert('corr_1', ''),
+              correlation_rule_id: 'rule_1',
+              correlation_rule_name: 'Rule one',
+              correlated_finding_ids: [],
+            },
+          ],
+          total_alerts: 1,
+        },
+      });
+      await renderWithAlerts();
+
+      fireEvent.click(screen.getByText('Correlations'));
+
+      expect(await screen.findByText('trigger corr_1')).toBeInTheDocument();
     });
   });
 
