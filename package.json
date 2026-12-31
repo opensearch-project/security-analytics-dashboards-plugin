@@ -70,7 +70,8 @@
     "yaml": "^1.10.3",
     "picomatch": "^2.3.2",
     "bn.js": "^5.2.3",
-    "uuid": "^11.1.1"
+    "uuid": "^11.1.1",
+    "**/extract-zip": "file:./scripts/extract_zip_shim"
   },
   "devDependencies": {
     "@babel/plugin-transform-class-properties": "^7.22.9",
